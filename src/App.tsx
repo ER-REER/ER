@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Check, CheckCircle2, ChevronLeft, Clock3, ListTodo, Moon, Pause, Play, Plus, RotateCcw, Settings2, Sun, Trash2, X, BookOpen, Monitor } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Check, CheckCircle2, ChevronLeft, Clock3, ListTodo, Moon, Pause, Play, Plus, RotateCcw, Settings2, Sun, Trash2, X, BookOpen, Monitor, GraduationCap, ChartNoAxesCombined, Volume2, VolumeX, Sparkles, UserRound } from 'lucide-react';
 import './app.css';
 
 type Tab = 'tasks' | 'lessons' | 'timer' | 'study';
@@ -20,9 +20,9 @@ const priorities: { key: Priority; label: string; className: string }[] = [
 const weekDays = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 const tabs: { key: Tab; title: string; icon: typeof ListTodo }[] = [
   { key: 'tasks', title: 'برنامه‌ها', icon: ListTodo },
-  { key: 'lessons', title: 'درس', icon: BookOpen },
+  { key: 'lessons', title: 'درس', icon: GraduationCap },
   { key: 'timer', title: 'تایمر', icon: Clock3 },
-  { key: 'study', title: 'ساعت مطالعه', icon: BookOpen },
+  { key: 'study', title: 'ساعت مطالعه', icon: ChartNoAxesCombined },
 ];
 
 function useStoredState<T>(key: string, initial: T) {
@@ -41,6 +41,32 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useStoredState<Theme>('er-theme', 'light');
   const [accent, setAccent] = useStoredState<string>('er-accent', 'violet');
+  const [soundEnabled, setSoundEnabled] = useStoredState<boolean>('er-sound', true);
+  const audioRef = useRef<AudioContext | null>(null);
+  const playSound = (kind: 'tap' | 'start' | 'finish' = 'tap') => {
+    if (!soundEnabled) return;
+    try {
+      const context = audioRef.current ?? new AudioContext();
+      audioRef.current = context;
+      if (context.state === 'suspended') void context.resume();
+      const notes = kind === 'finish' ? [523, 659, 784] : kind === 'start' ? [523, 659] : [620];
+      notes.forEach((frequency, index) => {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        const begins = context.currentTime + index * (kind === 'tap' ? 0 : 0.075);
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(frequency, begins);
+        gain.gain.setValueAtTime(0.0001, begins);
+        gain.gain.exponentialRampToValueAtTime(0.025, begins + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, begins + 0.16);
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start(begins);
+        oscillator.stop(begins + 0.17);
+      });
+    } catch { /* Audio is optional on unsupported browsers. */ }
+  };
+  useEffect(() => () => { if (audioRef.current) { void audioRef.current.close(); audioRef.current = null; } }, []);
   const [tasks, setTasks] = useStoredState<Task[]>('er-tasks', []);
   const [lessons, setLessons] = useStoredState<Lesson[]>('er-lessons', []);
   const [lessonTitle, setLessonTitle] = useState('');
@@ -77,6 +103,7 @@ function App() {
     if (timer.endAt && remaining === 0) {
       setTimer({ remaining: 0, endAt: null });
       setTimerMessage('زمان تموم شد! خسته نباشی ✨');
+      playSound('finish');
     }
   }, [timer.endAt, remaining, setTimer]);
 
@@ -156,7 +183,7 @@ function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" onClickCapture={event => { const button = (event.target as HTMLElement).closest('button'); if (button && !button.disabled) playSound(button.dataset.testid === 'start-timer' ? 'start' : 'tap'); }}>
       <div className="app-layout">
         <aside className="sidebar" aria-label="بخش‌های برنامه">
           <div className="brand"><span className="brand-mark">E<span>R</span></span></div>
@@ -174,8 +201,7 @@ function App() {
                 <div className="panel task-composer"><div className="panel-title"><span className="title-icon"><Plus size={18} /></span><h2>برنامه جدید</h2></div><form onSubmit={addTask}><label htmlFor="task-title" className="field-label">چه کاری می‌خوای انجام بدی؟</label><input data-testid="task-input" id="task-title" className="text-input" value={taskTitle} onChange={e => { setTaskTitle(e.target.value); setTaskError(''); }} placeholder="مثلاً مرور فصل سوم کتاب..." maxLength={120} />{taskError && <p data-testid="task-error" className="field-error">{taskError}</p>}<div className="priority-label">اولویت این برنامه</div><div className="priority-choices" role="group" aria-label="اولویت برنامه">{priorities.map(item => <button data-testid={`priority-${item.key}`} key={item.key} type="button" aria-pressed={priority === item.key} onClick={() => setPriority(item.key)} className={`priority-choice ${priority === item.key ? 'selected' : ''}`}><span className={`priority-dot ${item.className}`} />{item.label}</button>)}</div><button data-testid="add-task" type="submit" className="primary-button add-button"><Plus size={19} /> افزودن برنامه</button></form></div>
                 <div className="list-heading"><div><h2>برنامه‌های امروز</h2><span data-testid="task-count" className="count-pill">{faDigits(todayTasks.length)} برنامه</span></div><span className="list-subtitle">{faDigits(completed)} از {faDigits(todayTasks.length)} انجام شده</span></div>
                 <div data-testid="task-list" className="task-list">{todayTasks.length ? todayTasks.map(task => { const p = priorities.find(item => item.key === task.priority)!; return <article data-testid={`task-${task.id}`} key={task.id} className={`task-card ${task.done ? 'done' : ''}`}><div className="task-card-top"><span className="task-priority-label"><span className={`priority-dot ${p.className}`} />اولویت {p.label}</span><button data-testid={`delete-task-${task.id}`} type="button" onClick={() => deleteTask(task.id)} className="delete-button" aria-label={`حذف ${task.title}`} title="حذف برنامه"><Trash2 size={18} /></button></div><div className="task-copy"><p>{task.title}</p></div><button data-testid={`toggle-task-${task.id}`} type="button" onClick={() => toggleTask(task.id)} className={`task-complete ${task.done ? 'checked' : ''}`} aria-pressed={task.done}><span className="task-check">{task.done && <Check size={16} strokeWidth={3} />}</span>{task.done ? 'انجام شد' : 'علامت‌گذاری به‌عنوان انجام‌شده'}</button></article>; }) : <div data-testid="tasks-empty" className="empty-state"><span className="empty-illustration"><CheckCircle2 size={30} strokeWidth={1.5} /></span><h3>هنوز برنامه‌ای برای امروز نداری</h3><p>از کادر «برنامه جدید» یک برنامه اضافه کن.</p></div>}</div>
-              </div><aside className="daily-aside"><div className="summary-card"><div className="summary-top"><span>نمای کلی امروز</span></div><strong data-testid="completed-count">{faDigits(completed)} <small>از {faDigits(todayTasks.length)}</small></strong><p>برنامه انجام‌شده</p><div className="progress-track"><div className="progress-fill" style={{ width: `${todayTasks.length ? completed / todayTasks.length * 100 : 0}%` }} /></div></div></aside></div>
-              <section data-testid="publish-guide" className="panel publish-guide" aria-labelledby="publish-guide-title"><div className="panel-title"><span className="title-icon"><ChevronLeft size={18} /></span><h2 id="publish-guide-title">راهنمای انتشار رایگان</h2></div><p>برای داشتن یک لینک قابل‌اشتراک‌گذاری، نسخهٔ آمادهٔ ER را روی یک میزبانِ سایت‌های ایستا قرار بده. تا پیش از انتشار، این برنامه لینک عمومی ندارد.</p><ol><li>در پوشهٔ پروژه، دستورهای <code dir="ltr">npm install</code> و سپس <code dir="ltr">npm run build</code> را اجرا کن.</li><li>پوشهٔ <code dir="ltr">dist</code> را در صفحهٔ زیر بارگذاری کن؛ آدرس سایت پس از بارگذاری نمایش داده می‌شود.</li></ol><a data-testid="publish-host-link" className="publish-link" href="https://app.netlify.com/drop" target="_blank" rel="noopener noreferrer">باز کردن صفحهٔ بارگذاری <ChevronLeft size={18} /></a><p className="publish-note">شرایط رایگان میزبان را پیش از استفاده بررسی کن. برنامه‌ها، درس‌ها و ساعت مطالعه فقط در مرورگر همان دستگاه ذخیره می‌شوند؛ با فرستادن لینک، اطلاعاتت برای دیگران نمایش داده نمی‌شود. پاک‌کردن داده‌های مرورگر یا تغییر دستگاه ممکن است اطلاعات قبلی را از دسترس خارج کند.</p></section>
+              </div><aside className="daily-aside"><div className="summary-card"><div className="summary-top"><span>نمای کلی امروز</span><span className="summary-sparkle"><Sparkles size={18} /></span></div><strong data-testid="completed-count">{faDigits(completed)} <small>از {faDigits(todayTasks.length)}</small></strong><p>برنامه انجام‌شده</p><div className="progress-track"><div className="progress-fill" style={{ width: `${todayTasks.length ? completed / todayTasks.length * 100 : 0}%` }} /></div></div></aside></div>
             </section>}
 
             {tab === 'lessons' && <section data-testid="lessons-page" className="page-enter"><div className="page-heading"><div><span className="eyebrow">فهرست درس‌ها</span><h1>درس‌ها</h1><p>نام درس‌ها را ثبت کن و پس از انجام تیک بزن.</p></div><div className="heading-icon"><BookOpen size={28} strokeWidth={1.7} /></div></div><div className="lessons-layout"><div><div className="panel task-composer"><div className="panel-title"><span className="title-icon"><Plus size={18} /></span><h2>درس جدید</h2></div><form onSubmit={addLesson}><label htmlFor="lesson-title" className="field-label">نام درس</label><div className="lesson-form-row"><input data-testid="lesson-input" id="lesson-title" className="text-input" value={lessonTitle} onChange={e => { setLessonTitle(e.target.value); setLessonError(''); }} placeholder="مثلاً ریاضی" maxLength={80} /><button data-testid="add-lesson" type="submit" className="primary-button"><Plus size={18} /> افزودن</button></div>{lessonError && <p data-testid="lesson-error" className="field-error">{lessonError}</p>}</form></div><div className="list-heading"><div><h2>فهرست درس‌ها</h2><span data-testid="lesson-count" className="count-pill">{faDigits(lessons.length)} درس</span></div><span className="list-subtitle">{faDigits(lessons.filter(item => item.done).length)} انجام‌شده</span></div><div data-testid="lesson-list" className="lesson-list">{lessons.length ? lessons.map(lesson => <article data-testid={`lesson-${lesson.id}`} key={lesson.id} className={`lesson-card ${lesson.done ? 'done' : ''}`}><button data-testid={`toggle-lesson-${lesson.id}`} type="button" className={`task-check ${lesson.done ? 'checked' : ''}`} aria-label={lesson.done ? `برداشتن تیک ${lesson.title}` : `تیک زدن ${lesson.title}`} aria-pressed={lesson.done} onClick={() => toggleLesson(lesson.id)}>{lesson.done && <Check size={17} strokeWidth={3} />}</button><span className="lesson-name">{lesson.title}</span><button data-testid={`delete-lesson-${lesson.id}`} type="button" className="delete-button" aria-label={`حذف ${lesson.title}`} onClick={() => deleteLesson(lesson.id)}><Trash2 size={18} /></button></article>) : <div data-testid="lessons-empty" className="empty-state"><span className="empty-illustration"><BookOpen size={30} strokeWidth={1.5} /></span><h3>هنوز درسی ثبت نکردی</h3><p>نام اولین درس را در کادر بالا بنویس.</p></div>}</div></div></div></section>}
@@ -187,7 +213,7 @@ function App() {
         </div>
       </div>
       <nav className="bottom-nav" aria-label="بخش‌های برنامه">{tabs.map(item => { const Icon = item.icon; return <button data-testid={`mobile-nav-${item.key}`} key={item.key} type="button" className={tab === item.key ? 'active' : ''} onClick={() => setTab(item.key)}><Icon size={21} strokeWidth={tab === item.key ? 2.3 : 1.8} /><span>{item.title}</span></button>; })}</nav>
-      {settingsOpen && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSettingsOpen(false); }}><section data-testid="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" className="settings-panel"><div className="settings-head"><div><span className="eyebrow">شخصی‌سازی</span><h2 id="settings-title">تنظیمات ظاهر</h2></div><button data-testid="close-settings" type="button" className="icon-button" aria-label="بستن تنظیمات" onClick={() => setSettingsOpen(false)}><X size={21} /></button></div><div className="settings-section"><h3>حالت نمایش</h3><p>ظاهر برنامه رو همون‌طور که دوست داری انتخاب کن.</p><div className="theme-options">{([{ key: 'light', title: 'روشن', Icon: Sun }, { key: 'dark', title: 'تاریک', Icon: Moon }, { key: 'system', title: 'دستگاه', Icon: Monitor }] as const).map(option => <button data-testid={`theme-${option.key}`} type="button" key={option.key} onClick={() => setTheme(option.key)} aria-pressed={theme === option.key} className={`theme-option ${theme === option.key ? 'selected' : ''}`}><option.Icon size={22} /><span>{option.title}</span>{theme === option.key && <Check size={15} className="theme-check" />}</button>)}</div></div><div className="settings-section accent-section"><h3>رنگ اصلی</h3><p>یه رنگ برای حال‌وهوای فضای کارت انتخاب کن.</p><div className="accent-options">{[{ key: 'violet', label: 'بنفش', color: '#7157db' }, { key: 'blue', label: 'آبی', color: '#3979d5' }, { key: 'green', label: 'سبز', color: '#288b77' }, { key: 'rose', label: 'صورتی', color: '#ca6280' }].map(option => <button data-testid={`accent-${option.key}`} key={option.key} type="button" aria-label={option.label} aria-pressed={accent === option.key} className={`accent-swatch ${accent === option.key ? 'selected' : ''}`} style={{ backgroundColor: option.color }} onClick={() => setAccent(option.key)}>{accent === option.key && <Check size={19} strokeWidth={3} />}</button>)}</div></div><div className="settings-footer">تغییراتت به‌صورت خودکار ذخیره می‌شن.</div></section></div>}
+      {settingsOpen && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSettingsOpen(false); }}><section data-testid="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" className="settings-panel"><div className="settings-head"><div><span className="eyebrow">شخصی‌سازی</span><h2 id="settings-title">تنظیمات</h2></div><button data-testid="close-settings" type="button" className="icon-button" aria-label="بستن تنظیمات" onClick={() => setSettingsOpen(false)}><X size={21} /></button></div><div className="settings-section"><h3>حالت نمایش</h3><p>ظاهر برنامه رو همون‌طور که دوست داری انتخاب کن.</p><div className="theme-options">{([{ key: 'light', title: 'روشن', Icon: Sun }, { key: 'dark', title: 'تاریک', Icon: Moon }, { key: 'system', title: 'دستگاه', Icon: Monitor }] as const).map(option => <button data-testid={`theme-${option.key}`} type="button" key={option.key} onClick={() => setTheme(option.key)} aria-pressed={theme === option.key} className={`theme-option ${theme === option.key ? 'selected' : ''}`}><option.Icon size={22} /><span>{option.title}</span>{theme === option.key && <Check size={15} className="theme-check" />}</button>)}</div></div><div className="settings-section accent-section"><h3>رنگ اصلی</h3><p>یه رنگ برای حال‌وهوای فضای کارت انتخاب کن.</p><div className="accent-options">{[{ key: 'violet', label: 'بنفش', color: '#7157db' }, { key: 'blue', label: 'آبی', color: '#3979d5' }, { key: 'green', label: 'سبز', color: '#288b77' }, { key: 'rose', label: 'صورتی', color: '#ca6280' }].map(option => <button data-testid={`accent-${option.key}`} key={option.key} type="button" aria-label={option.label} aria-pressed={accent === option.key} className={`accent-swatch ${accent === option.key ? 'selected' : ''}`} style={{ backgroundColor: option.color }} onClick={() => setAccent(option.key)}>{accent === option.key && <Check size={19} strokeWidth={3} />}</button>)}</div></div><div className="settings-section sound-section"><h3>صدای تعامل</h3><p>صدای ملایم دکمه‌ها و پایان تایمر را روشن یا خاموش کن.</p><button data-testid="toggle-sound" type="button" className="sound-toggle" aria-pressed={soundEnabled} onClick={() => setSoundEnabled(previous => !previous)}>{soundEnabled ? <Volume2 size={21} /> : <VolumeX size={21} />}<span>{soundEnabled ? 'صدا روشن است' : 'صدا خاموش است'}</span><span className={`sound-switch ${soundEnabled ? 'on' : ''}`} /></button></div><div className="settings-section creator-section"><div className="creator-icon"><UserRound size={23} strokeWidth={1.8} /></div><div><span className="creator-label">سازنده</span><strong data-testid="creator-name" className="creator-name">عرفان</strong></div><Sparkles size={18} className="creator-sparkle" aria-hidden="true" /></div><div className="settings-footer">تغییراتت به‌صورت خودکار ذخیره می‌شن.</div></section></div>}
     </div>
   );
 }
